@@ -1,8 +1,11 @@
 // ============================================================
-// Race Trigger v2.0 - Full Dashboard Controller
+// Race Trigger v2.1 - Full Dashboard Controller
 // ============================================================
 
 let refreshInterval = null;
+let currentEndpointsCache = [];
+let currentResultsCache = [];
+let editorEndpoint = null;
 
 // Endpoint/result data originates from arbitrary, untrusted web pages, so it
 // must be HTML-escaped before being inserted via innerHTML.
@@ -31,6 +34,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("btnExport")?.addEventListener("click", exportReport);
   document.getElementById("btnClearAll")?.addEventListener("click", clearAll);
+
+  // Request editor modal
+  document
+    .getElementById("editorCancelBtn")
+    .addEventListener("click", closeRequestEditor);
+  document
+    .getElementById("editorFireBtn")
+    .addEventListener("click", fireFromEditor);
+  document.getElementById("editorOverlay").addEventListener("click", (e) => {
+    if (e.target.id === "editorOverlay") closeRequestEditor();
+  });
+
+  // Responses drill-down modal
+  document
+    .getElementById("responsesCloseBtn")
+    .addEventListener("click", closeResponsesModal);
+  document.getElementById("responsesOverlay").addEventListener("click", (e) => {
+    if (e.target.id === "responsesOverlay") closeResponsesModal();
+  });
 });
 
 async function refreshData() {
@@ -40,6 +62,8 @@ async function refreshData() {
 
     const endpoints = resp.candidates || [];
     const results = resp.results || [];
+    currentEndpointsCache = endpoints;
+    currentResultsCache = results;
 
     // Update stats
     document.getElementById("statEndpoints").textContent = endpoints.length;
@@ -78,7 +102,12 @@ async function refreshData() {
         <td style="max-width:400px; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(ep.url)}</td>
         <td>${ep.hitCount || 1}x</td>
         <td>${ep.firstSeen ? new Date(ep.firstSeen).toLocaleTimeString() : "now"}</td>
-        <td><button class="race-btn" data-index="${i}">Race</button></td>
+        <td>
+          <div class="action-btns">
+            <button class="race-btn" data-index="${i}">Race</button>
+            <button class="edit-btn" data-index="${i}">✏️ Edit</button>
+          </div>
+        </td>
       </tr>
     `,
         )
@@ -89,17 +118,22 @@ async function refreshData() {
           triggerFromPanel(endpoints[Number(btn.dataset.index)]),
         );
       });
+      epBody.querySelectorAll(".edit-btn").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          openRequestEditor(endpoints[Number(btn.dataset.index)]),
+        );
+      });
     }
 
     // Results table
     const resBody = document.getElementById("resultsBody");
     if (results.length === 0) {
       resBody.innerHTML =
-        '<tr><td colspan="5" class="empty-cell">No race results yet. Trigger an exploit from the Endpoints table above.</td></tr>';
+        '<tr><td colspan="6" class="empty-cell">No race results yet. Trigger an exploit from the Endpoints table above.</td></tr>';
     } else {
       resBody.innerHTML = results
         .slice(0, 50)
-        .map((r) => {
+        .map((r, i) => {
           const anomalies = r.anomalies || [];
           const topAnomaly = anomalies[0];
           return `<tr>
@@ -108,9 +142,16 @@ async function refreshData() {
         <td>${r.raceWindow ? r.raceWindow.totalSpread?.toFixed(1) + "ms" : "—"}</td>
         <td>${r.success ? '<span class="critical">⚠ VULN</span>' : '<span style="color:var(--text-secondary);">Clean</span>'}</td>
         <td>${r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : "—"}</td>
+        <td><button class="view-btn" data-index="${i}">🔍 View</button></td>
       </tr>`;
         })
         .join("");
+
+      resBody.querySelectorAll(".view-btn").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          openResponsesModal(results[Number(btn.dataset.index)]),
+        );
+      });
     }
 
     renderChart(results);
@@ -156,6 +197,10 @@ function renderChart(results) {
     .join("");
 }
 
+// ============================================================
+// QUICK RACE (unchanged one-click behavior)
+// ============================================================
+
 async function triggerFromPanel(endpoint) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !endpoint) return;
@@ -179,11 +224,120 @@ async function triggerFromPanel(endpoint) {
   log.scrollTop = log.scrollHeight;
 }
 
+// ============================================================
+// REQUEST EDITOR MODAL
+// ============================================================
+
+function openRequestEditor(endpoint) {
+  editorEndpoint = endpoint;
+  document.getElementById("editorUrl").value = endpoint.url || "";
+  document.getElementById("editorMethod").value = endpoint.method || "POST";
+  document.getElementById("editorMode").value = "burst";
+  document.getElementById("editorHeaders").value = endpoint.contentType
+    ? JSON.stringify({ "Content-Type": endpoint.contentType }, null, 2)
+    : "";
+  document.getElementById("editorBody").value = endpoint.body || "";
+  document.getElementById("editorConcurrency").value = 100;
+  document.getElementById("editorDelay").value = 0;
+  document.getElementById("editorCsrfType").value = "none";
+  document.getElementById("editorCsrfName").value = "";
+  document.getElementById("editorOverlay").style.display = "flex";
+}
+
+function closeRequestEditor() {
+  document.getElementById("editorOverlay").style.display = "none";
+  editorEndpoint = null;
+}
+
+async function fireFromEditor() {
+  if (!editorEndpoint) return;
+
+  const headersText = document.getElementById("editorHeaders").value.trim();
+  let headers = {};
+  if (headersText) {
+    try {
+      headers = JSON.parse(headersText);
+    } catch (e) {
+      alert("Headers must be valid JSON (or leave the field empty).");
+      return;
+    }
+  }
+
+  const method = document.getElementById("editorMethod").value;
+  const mode = document.getElementById("editorMode").value;
+  const body = document.getElementById("editorBody").value || null;
+  const concurrency =
+    parseInt(document.getElementById("editorConcurrency").value) || 100;
+  const delay = parseInt(document.getElementById("editorDelay").value) || 0;
+  const csrfType = document.getElementById("editorCsrfType").value;
+  const csrfName = document.getElementById("editorCsrfName").value.trim();
+  const csrfSource =
+    csrfType !== "none" && csrfName ? { type: csrfType, name: csrfName } : null;
+
+  const endpoint = { ...editorEndpoint, method };
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return;
+
+  const action = mode === "advanced" ? "trigger_race_advanced" : "trigger_race";
+  await chrome.runtime.sendMessage({
+    action,
+    tabId: tab.id,
+    endpoint,
+    options: { concurrency, delay, mode, headers, body, csrfSource },
+  });
+
+  const log = document.getElementById("activityLog");
+  log.innerHTML += `[${new Date().toLocaleTimeString()}] 🚀 Racing (edited): ${escapeHtml(endpoint.url)}\n`;
+  log.scrollTop = log.scrollHeight;
+
+  closeRequestEditor();
+  setTimeout(refreshData, 500);
+}
+
+// ============================================================
+// RESPONSE DRILL-DOWN MODAL
+// ============================================================
+
+function openResponsesModal(result) {
+  const body = document.getElementById("responsesBody");
+  const responses = result?.responses || [];
+
+  if (responses.length === 0) {
+    body.innerHTML =
+      '<tr><td colspan="4" class="empty-cell">No individual response data was recorded for this race (it may have been trimmed to save storage after a browser restart).</td></tr>';
+  } else {
+    body.innerHTML = responses
+      .map((r) => {
+        const statusClass =
+          r.status >= 200 && r.status < 300
+            ? "medium"
+            : r.status === 0
+              ? "critical"
+              : "high";
+        return `<tr>
+          <td>${r.index ?? "—"}</td>
+          <td><span class="${statusClass}">${r.status || "ERR"}</span></td>
+          <td>${typeof r.duration === "number" ? r.duration.toFixed(1) + "ms" : "—"}</td>
+          <td class="response-body-preview" title="${escapeHtml(r.body || r.error || "")}">${escapeHtml((r.body || r.error || "").substring(0, 120))}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  document.getElementById("responsesOverlay").style.display = "flex";
+}
+
+function closeResponsesModal() {
+  document.getElementById("responsesOverlay").style.display = "none";
+}
+
+// ============================================================
+
 async function exportReport() {
   const resp = await chrome.runtime.sendMessage({ action: "get_status" });
   const report = {
     generatedAt: new Date().toISOString(),
-    tool: "Race Trigger v2.0",
+    tool: "Race Trigger v2.1",
     totalEndpoints: resp.candidates?.length || 0,
     totalRaces: resp.results?.length || 0,
     vulnerabilitiesFound: resp.results?.filter((r) => r.success)?.length || 0,

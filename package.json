@@ -1,0 +1,11 @@
+{
+  "name": "race-trigger-extension",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Advanced TOCTOU race condition detection and exploitation browser extension.",
+  "scripts": {
+    "test": "node --test tests/race-logic.test.js"
+  },
+  "author": "Jojin John",
+  "license": "SEE LICENSE IN LICENSE"
+}

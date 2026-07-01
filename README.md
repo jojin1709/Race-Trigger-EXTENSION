@@ -1,4 +1,4 @@
-# ⚡ Race Trigger v2.0
+# ⚡ Race Trigger v2.1
 ### Advanced TOCTOU Race Condition Auto-Exploit Engine
 
 **Developed by [Jojin John](https://github.com/jojin1709)**
@@ -7,6 +7,8 @@
 
 > Built for authorized penetration testers, bug bounty hunters, and security researchers.
 > Authorization verified by HackerAI platform. Unauthorized use is illegal.
+
+> **New in v2.1**: persistent state (survives service worker restarts), an opt-in target scope/allowlist, a toolbar badge, a request editor with CSRF token auto-substitution, per-request response drill-down, body-based GraphQL detection, Firefox support, and a unit test suite + CI. See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
 ---
 
@@ -110,20 +112,28 @@ race-trigger/
 ├── content.js             # Content script — XHR/fetch hook, parallel execution engine
 ├── worker.js              # Standalone Web Worker for true parallel requests
 ├── inject.js              # Dynamic script injector for sandboxed contexts
-├── popup.html             # Quick control popup UI
+├── popup.html             # Quick control popup UI (Endpoints / Results / Config / Scope tabs)
 ├── popup.js               # Popup controller
 ├── panel.html             # Full analysis dashboard
 ├── panel.js               # Dashboard controller
 ├── styles.css             # Global styles (dark theme)
+├── lib/
+│   └── race-logic.js      # Shared detection/analysis/scope/CSRF logic - used by background.js,
+│                          # content.js (both browsers), and the unit tests
 ├── icons/
 │   ├── icon16.png
 │   ├── icon32.png
 │   ├── icon48.png
 │   ├── icon96.png
 │   └── icon128.png
-└── tools/
-    ├── make_icons.py      # Regenerates the icon set
-    └── build_release.py   # Packages the Chrome .zip, Firefox .zip, and Firefox .xpi
+├── tests/
+│   └── race-logic.test.js # Unit tests (`npm test`, Node's built-in test runner, zero dependencies)
+├── tools/
+│   ├── make_icons.py      # Regenerates the icon set
+│   └── build_release.py   # Packages the Chrome .zip, Firefox .zip, and Firefox .xpi
+└── .github/workflows/
+    ├── ci.yml             # Syntax + manifest + unit test checks on every push/PR
+    └── release.yml        # Builds & attaches release packages when a `vX.Y.Z` tag is pushed
 ```
 
 ### Why two manifests?
@@ -143,12 +153,13 @@ All of the actual extension logic (`background.js`, `content.js`, etc.) is ident
 
 | Component | Role | Runs In |
 |---|---|---|
-| **background.js** | Request interceptor, endpoint tracker, race orchestrator, anomaly detector, report generator | Service Worker (persistent) |
-| **content.js** | XHR/Fetch monkey-patching, parallel fetch engine, in-page Web Worker management (Blob-based) | Page context |
+| **lib/race-logic.js** | Endpoint signatures, GraphQL/body-based detection, anomaly analysis, scope matching, CSRF token resolution — pure functions, no `chrome.*` dependency | Shared: service worker, background page, content script, and Node (tests) |
+| **background.js** | Request interceptor, endpoint tracker, race orchestrator, `chrome.storage` persistence, scope enforcement, toolbar badge | Service Worker (persistent) |
+| **content.js** | XHR/Fetch monkey-patching, parallel fetch engine, in-page Web Worker management (Blob-based), CSRF token substitution | Page context |
 | **worker.js** | Standalone Web Worker reference implementation for parallel request execution | Isolated worker threads |
 | **inject.js** | Reference implementation for dynamic script injection into sandboxed/CSP-restricted contexts | Page context |
-| **popup.html/js** | Quick access: endpoint list, one-click exploit, result summary | Popup window |
-| **panel.html/js** | Full dashboard: tables, logs, export, race-window chart, detailed analysis | Full browser tab |
+| **popup.html/js** | Quick access: endpoint list, one-click exploit, result summary, scope/settings management, request editor | Popup window |
+| **panel.html/js** | Full dashboard: tables, logs, export, race-window chart, request editor modal, per-request response drill-down | Full browser tab |
 
 > **Note**: `worker.js` and `inject.js` ship as standalone reference implementations and are exposed as web-accessible resources, but the active exploitation path (both Burst and Advanced modes) is handled entirely by `content.js`, which spins up its own Blob-based Web Workers on demand. They're kept in the repo for CSP-bypass experimentation and future extension.
 
@@ -182,7 +193,7 @@ Grab pre-built packages from the [Releases page](https://github.com/jojin1709/Ra
 5. Select the folder you just cloned/downloaded (it will use `manifest.json`)
 6. Pin the extension to your toolbar for quick access
 
-Or, if you downloaded `race-trigger-chrome-v2.0.0.zip` from the Releases page, unzip it first, then "Load unpacked" that unzipped folder.
+Or, if you downloaded `race-trigger-chrome-v2.1.0.zip` from the Releases page, unzip it first, then "Load unpacked" that unzipped folder.
 
 ### Firefox — Install from Source (temporary add-on)
 
@@ -195,7 +206,7 @@ Firefox requires every add-on to be **signed by Mozilla** before it can be insta
 5. Select any file inside the folder (e.g. `manifest.json`) — Firefox loads the whole directory
 
 > ⚠️ Temporary add-ons are removed when Firefox restarts. For a persistent install, either:
-> - Submit `race-trigger-firefox-v2.0.0.xpi` to [addons.mozilla.org](https://addons.mozilla.org/developers/) for signing (self-distribution/"unlisted" signing is free and doesn't require public listing), then install the signed `.xpi` Mozilla gives you back, **or**
+> - Submit `race-trigger-firefox-v2.1.0.xpi` to [addons.mozilla.org](https://addons.mozilla.org/developers/) for signing (self-distribution/"unlisted" signing is free and doesn't require public listing), then install the signed `.xpi` Mozilla gives you back, **or**
 > - Use Firefox Developer Edition/Nightly/ESR with `xpinstall.signatures.required` set to `false` in `about:config` (not recommended outside of testing).
 
 ### Building the Release Packages
@@ -309,6 +320,8 @@ The popup has three tabs:
 │                                         │
 │  Concurrency: [100]  Delay: [0]ms      │
 │                                         │
+│  ▸ ✏️ Advanced: Edit Request           │
+│                                         │
 │  [🚀 Exploit Selected Endpoint]        │
 │  [🔥 Exploit ALL Endpoints]            │
 │                                         │
@@ -316,6 +329,12 @@ The popup has three tabs:
 │  ✓ SharedArrayBuffer: Enabled           │
 └─────────────────────────────────────────┘
 ```
+
+Expanding **✏️ Advanced: Edit Request** lets you override the captured body/headers before firing "Exploit Selected Endpoint" - useful when you want to tweak a coupon code, item ID, or amount rather than blindly replaying what was captured. It also has a **CSRF Token Auto-Substitution** section: set a source (meta tag or cookie name), then use a `{{CSRF}}` placeholder anywhere in the body/headers and it gets replaced with a live token read from the page right before the burst fires.
+
+#### 4️⃣ Scope Tab
+
+Off by default. Turn on **"Restrict monitoring & exploitation to the domains below"** and add one or more domains to make sure Race Trigger only ever touches targets you've explicitly authorized - a technical guardrail on top of the honor-system disclaimer, so a stray tab can't get raced by accident.
 
 ---
 
@@ -343,8 +362,9 @@ chrome-extension://YOUR-EXTENSION-ID/panel.html
 The dashboard provides:
 
 - 📊 **Statistics**: Endpoints, races run, vulnerabilities found, avg race window
-- 📋 **Endpoints Table**: Sortable, filterable with one-click exploit
-- 🔍 **Results Table**: All race attempts with anomaly details
+- 📈 **Race Window Trend chart**: bar chart of recent race timing spreads, color-coded by whether a vulnerability was confirmed
+- 📋 **Endpoints Table**: One-click **Race**, or **✏️ Edit** to open a full request editor (method/headers/body/concurrency/mode/CSRF) before firing
+- 🔍 **Results Table**: All race attempts with anomaly details, plus a **🔍 View** button per result to drill into every individual response (status/duration/body preview) from that burst
 - 📜 **Activity Log**: Real-time timestamped log of all operations
 - 📥 **Export Report**: Full JSON report for bug bounty submission
 
@@ -654,24 +674,27 @@ The icon set (`icons/icon16.png` through `icon128.png`) includes 16/32/48/96/128
 - Service Worker requests may not be intercepted depending on scope
 - CORS preflight OPTIONS requests are not race-candidates
 - GraphQL mutations via GET are not caught (GET is excluded by design)
+- CSRF token auto-substitution (`{{CSRF}}`) only handles session-scoped tokens shared across requests within a burst - true single-use, per-request tokens are a different problem that can't be solved the same way (by design, they prevent exactly this kind of replay)
+
+---
+
+## 🧪 Testing & CI
+
+The detection/analysis/scope/CSRF logic lives in `lib/race-logic.js`, a pure-function module with no `chrome.*` dependency, which makes it directly unit-testable in Node:
+
+```
+npm test
+```
+
+This runs `tests/race-logic.test.js` via Node's built-in test runner (`node --test`) - no dependencies to install. GitHub Actions runs the same check (plus a syntax check on every script and manifest JSON validation) on every push/PR via `.github/workflows/ci.yml`.
+
+Pushing a tag like `v2.1.0` triggers `.github/workflows/release.yml`, which builds the Chrome zip, Firefox zip, and Firefox `.xpi` and attaches them to the corresponding GitHub Release automatically.
 
 ---
 
 ## 📄 License
 
-Race Trigger v2.0 — Advanced TOCTOU Race Condition Auto-Exploit Engine
-
-Copyright (c) 2025-2026 HackerAI Security Research
-
-This software is provided for authorized security testing only.
-Users must have explicit written permission to test target systems.
-The authors assume no liability for misuse of this software.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that:
-1. This notice remains intact
-2. The software is used only for lawful security testing
-3. Users comply with all applicable laws and regulations
+See [LICENSE](LICENSE) for the full text. Summary: provided for **authorized security testing only** - you must have explicit written permission to test any target, and the authors assume no liability for misuse.
 
 ---
 

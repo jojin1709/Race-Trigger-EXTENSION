@@ -1,0 +1,28 @@
+Race Trigger v2.1 — Advanced TOCTOU Race Condition Auto-Exploit Engine
+
+Copyright (c) 2025-2026 Jojin John
+
+This software is provided for authorized security testing only.
+Users must have explicit written permission to test target systems.
+The authors assume no liability for misuse of this software.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that:
+
+  1. This notice remains intact in all copies and substantial portions
+     of the software.
+  2. The software is used only for lawful, authorized security testing
+     (e.g. penetration testing engagements or bug bounty programs you
+     are explicitly authorized to participate in).
+  3. Users comply with all applicable local, national, and international
+     laws and regulations regarding computer security testing and
+     unauthorized access to computer systems.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE, INCLUDING ANY UNAUTHORIZED OR UNLAWFUL
+USE AGAINST SYSTEMS THE USER DOES NOT HAVE PERMISSION TO TEST.

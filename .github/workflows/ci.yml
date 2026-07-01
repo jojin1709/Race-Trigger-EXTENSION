@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Syntax-check every extension script
+        run: |
+          for f in background.js content.js popup.js panel.js inject.js worker.js lib/race-logic.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
+
+      - name: Validate manifest JSON
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')); console.log('manifest.json OK')"
+          node -e "JSON.parse(require('fs').readFileSync('manifest.firefox.json', 'utf8')); console.log('manifest.firefox.json OK')"
+
+      - name: Run unit tests
+        run: npm test

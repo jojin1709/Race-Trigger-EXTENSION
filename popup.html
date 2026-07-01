@@ -218,9 +218,9 @@
             }
             .tab {
                 flex: 1;
-                padding: 9px;
+                padding: 9px 4px;
                 text-align: center;
-                font-size: 11.5px;
+                font-size: 11px;
                 font-weight: 600;
                 cursor: pointer;
                 background: var(--bg-secondary);
@@ -336,13 +336,136 @@
                 font-size: 10px;
                 color: var(--text-muted);
             }
+
+            .scope-toggle {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                font-size: 12px;
+                color: var(--text-primary);
+                background: var(--bg-secondary);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 10px 12px;
+                margin-bottom: 10px;
+                cursor: pointer;
+            }
+            .scope-hint {
+                font-size: 10.5px;
+                color: var(--text-secondary);
+                margin: 0 0 10px 0;
+                line-height: 1.5;
+            }
+            .scope-add-row {
+                display: flex;
+                gap: 8px;
+                margin-bottom: 8px;
+            }
+            .scope-add-row input {
+                flex: 1;
+                background: var(--bg-tertiary);
+                color: var(--text-primary);
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                padding: 8px;
+                font-size: 12px;
+            }
+            .scope-list-item {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                padding: 8px 12px;
+                border-bottom: 1px solid var(--bg-tertiary);
+                font-size: 11px;
+            }
+            .scope-list-item:last-child {
+                border-bottom: none;
+            }
+            .scope-remove-btn {
+                background: none;
+                border: none;
+                color: var(--red);
+                cursor: pointer;
+                font-size: 14px;
+                line-height: 1;
+                padding: 2px 4px;
+            }
+            details.editor-details {
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                background: var(--bg-secondary);
+                margin-bottom: 10px;
+                overflow: hidden;
+            }
+            details.editor-details summary {
+                padding: 9px 12px;
+                font-size: 11.5px;
+                font-weight: 600;
+                cursor: pointer;
+                color: var(--text-primary);
+                list-style: none;
+            }
+            details.editor-details summary::-webkit-details-marker {
+                display: none;
+            }
+            details.editor-details[open] summary {
+                border-bottom: 1px solid var(--border);
+            }
+            .editor-body {
+                padding: 10px 12px;
+            }
+            .editor-body label {
+                display: block;
+                font-size: 10px;
+                color: var(--text-secondary);
+                margin-bottom: 4px;
+                margin-top: 8px;
+            }
+            .editor-body label:first-child {
+                margin-top: 0;
+            }
+            .editor-body textarea,
+            .editor-body select,
+            .editor-body input[type="text"] {
+                width: 100%;
+                background: var(--bg-tertiary);
+                color: var(--text-primary);
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                padding: 8px;
+                font-size: 11.5px;
+                font-family: "SF Mono", Consolas, monospace;
+                resize: vertical;
+            }
+            .editor-body select {
+                font-family: inherit;
+            }
+            .editor-hint {
+                font-size: 10px;
+                color: var(--text-muted);
+                margin: 6px 0 0 0;
+                line-height: 1.5;
+            }
+            .editor-hint code {
+                background: var(--bg-tertiary);
+                padding: 1px 4px;
+                border-radius: 3px;
+            }
+            .csrf-row {
+                display: flex;
+                gap: 8px;
+                margin-top: 8px;
+            }
+            .csrf-row > div {
+                flex: 1;
+            }
         </style>
     </head>
     <body>
         <div class="header">
             <div>
                 <h1>⚡ Race Trigger</h1>
-                <div class="subtitle">TOCTOU Auto-Exploit Engine v2.0</div>
+                <div class="subtitle">TOCTOU Auto-Exploit Engine v2.1</div>
             </div>
             <div class="monitor-badge">
                 <span class="monitor-dot" id="monitorDot"></span>
@@ -372,6 +495,7 @@
                 <div class="tab active" data-tab="endpoints">Endpoints</div>
                 <div class="tab" data-tab="results">Results</div>
                 <div class="tab" data-tab="config">Config</div>
+                <div class="tab" data-tab="scope">Scope</div>
             </div>
 
             <!-- Endpoints Tab -->
@@ -455,6 +579,62 @@
                         />
                     </label>
                 </div>
+
+                <details class="editor-details">
+                    <summary>
+                        ✏️ Advanced: Edit Request (applies to "Exploit Selected"
+                        only)
+                    </summary>
+                    <div class="editor-body">
+                        <label for="editBodyInput">Body</label>
+                        <textarea
+                            id="editBodyInput"
+                            rows="3"
+                            placeholder="Auto-filled from the selected endpoint's captured request"
+                        ></textarea>
+
+                        <label for="editHeadersInput">Headers (JSON)</label>
+                        <textarea
+                            id="editHeadersInput"
+                            rows="2"
+                            placeholder='{"Content-Type": "application/json"}'
+                        ></textarea>
+
+                        <label>CSRF Token Auto-Substitution</label>
+                        <div class="csrf-row">
+                            <div>
+                                <select id="csrfTypeSelect">
+                                    <option value="none">None</option>
+                                    <option value="meta">Meta tag</option>
+                                    <option value="cookie">Cookie</option>
+                                </select>
+                            </div>
+                            <div>
+                                <input
+                                    type="text"
+                                    id="csrfNameInput"
+                                    placeholder="csrf-token"
+                                />
+                            </div>
+                        </div>
+                        <p class="editor-hint">
+                            Use <code>{{CSRF}}</code> as a placeholder in the
+                            body/headers above - it gets replaced with a live
+                            token read from the page (meta tag content or cookie
+                            value) right before each burst. Only works for
+                            session-scoped tokens shared across requests, not
+                            true single-use tokens.
+                        </p>
+                        <button
+                            class="btn"
+                            id="btnResetEditor"
+                            style="margin-top: 8px; margin-bottom: 0"
+                        >
+                            ↺ Reset to captured request
+                        </button>
+                    </div>
+                </details>
+
                 <button class="btn btn-primary" id="btnExploitSelected">
                     🚀 Exploit Selected Endpoint
                 </button>
@@ -467,6 +647,39 @@
                 </div>
                 <div class="sab-status" id="sabStatus">
                     Checking SharedArrayBuffer...
+                </div>
+            </div>
+
+            <!-- Scope Tab -->
+            <div id="tab-scope" class="tab-content" style="display: none">
+                <label class="scope-toggle">
+                    <input type="checkbox" id="scopeEnabledToggle" />
+                    Restrict monitoring &amp; exploitation to the domains below
+                </label>
+                <p class="scope-hint">
+                    Off by default so existing behavior doesn't change. Turn
+                    this on to make sure Race Trigger only ever touches domains
+                    you've explicitly authorized to test - a safety net against
+                    accidentally racing the wrong tab/target.
+                </p>
+                <div class="scope-add-row">
+                    <input
+                        type="text"
+                        id="scopeDomainInput"
+                        placeholder="example.com"
+                    />
+                    <button
+                        class="btn btn-primary"
+                        id="btnAddScopeDomain"
+                        style="width: auto; margin-bottom: 0"
+                    >
+                        + Add
+                    </button>
+                </div>
+                <div id="scopeListContainer" class="endpoint-list">
+                    <div class="empty-state">
+                        <span class="icon">🎯</span>No domains added yet.
+                    </div>
                 </div>
             </div>
         </div>

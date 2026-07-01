@@ -1,6 +1,17 @@
 // ============================================================
-// Race Trigger v2.0 - Background Service Worker
+// Race Trigger v2.1 - Background Service Worker
 // ============================================================
+
+// In Chrome's MV3 service worker this pulls in RACE_SIGNATURES,
+// decodeRequestBody, guessContentType, isRaceCandidate, analyzeRaceWindow,
+// detectAnomalies, simpleHash, isInScope, normalizeHostname. In Firefox,
+// `importScripts` doesn't exist in a background page context - but that's
+// fine, because manifest.firefox.json already loads lib/race-logic.js
+// *before* this file in its `background.scripts` array, so those names are
+// already in scope by the time this line would have run.
+if (typeof importScripts === "function") {
+  importScripts("lib/race-logic.js");
+}
 
 const RACE_STATE = {
   activeSessions: new Map(),
@@ -11,110 +22,139 @@ const RACE_STATE = {
   MAX_HISTORY: 10000,
 };
 
-// --- Racable endpoint patterns ---
-const RACE_SIGNATURES = [
-  // Cart / checkout
-  {
-    pattern: /cart|checkout|add.?to.?cart|remove.?from.?cart|update.?cart/i,
-    type: "cart",
-    method: ["POST", "PUT", "DELETE"],
-  },
-  // Coupon / discount
-  {
-    pattern: /coupon|discount|promo|voucher|gift.?card|redeem|apply.?code/i,
-    type: "coupon",
-    method: ["POST", "PUT"],
-  },
-  // Voting / rating
-  {
-    pattern: /vote|rating|review|like|dislike|upvote|downvote|star/i,
-    type: "vote",
-    method: ["POST", "PUT"],
-  },
-  // Transfers / balance
-  {
-    pattern: /transfer|withdraw|deposit|balance|credit|debit|payment|pay|tip/i,
-    type: "financial",
-    method: ["POST", "PUT", "PATCH"],
-  },
-  // Account operations
-  {
-    pattern:
-      /register|signup|create.?account|verify|email.?change|password.?reset/i,
-    type: "auth",
-    method: ["POST"],
-  },
-  // Inventory / stock
-  {
-    pattern: /inventory|stock|reserve|allocate|claim|grab|purchase|buy/i,
-    type: "inventory",
-    method: ["POST", "PUT"],
-  },
-  // Session / tokens
-  {
-    pattern: /token|session|oauth|refresh|auth/i,
-    type: "token",
-    method: ["POST"],
-  },
-  // Generic write operations
-  {
-    pattern:
-      /(update|set|add|create|delete|remove|edit|save|submit)\/(?!.*(?:profile|settings))/i,
-    type: "generic",
-    method: ["POST", "PUT", "PATCH", "DELETE"],
-  },
-];
+// In-memory mirror of user-configurable settings, persisted to
+// chrome.storage.local. Scope is opt-in and off by default so existing
+// behavior doesn't change unless the user deliberately turns it on.
+const SETTINGS = {
+  scopeEnabled: false,
+  scopeList: [],
+};
 
-// Decode a chrome.webRequest requestBody payload into a replayable string,
-// since exploiting an endpoint requires resending its original body.
-function decodeRequestBody(requestBody) {
-  if (!requestBody) return null;
+const STORAGE_STATE_KEY = "raceTriggerState";
+const STORAGE_SETTINGS_KEY = "raceTriggerSettings";
+const MAX_PERSISTED_RESULTS = 200;
+const MAX_PERSISTED_RESPONSE_BODY_CHARS = 500;
+const MAX_PERSISTED_RESPONSES_PER_RESULT = 50;
 
-  if (requestBody.formData) {
-    const params = new URLSearchParams();
-    for (const [key, values] of Object.entries(requestBody.formData)) {
-      for (const v of values) params.append(key, v);
-    }
-    return params.toString();
-  }
+// ============================================================
+// PERSISTENCE (chrome.storage.local)
+//
+// MV3 service workers get killed after ~30s of inactivity, wiping any
+// in-memory-only state. Without this, "auto-detects as you browse" quietly
+// stops being true the moment you tab away for a bit.
+// ============================================================
 
-  if (requestBody.raw && requestBody.raw.length) {
-    try {
-      const chunks = requestBody.raw
-        .filter((part) => part.bytes)
-        .map((part) => new Uint8Array(part.bytes));
-      const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
-      const combined = new Uint8Array(totalLen);
-      let offset = 0;
-      for (const c of chunks) {
-        combined.set(c, offset);
-        offset += c.length;
+function toPersistableResult(result) {
+  const trimmedResponses = (result.responses || [])
+    .slice(0, MAX_PERSISTED_RESPONSES_PER_RESULT)
+    .map((r) => ({
+      ...r,
+      body:
+        typeof r.body === "string"
+          ? r.body.substring(0, MAX_PERSISTED_RESPONSE_BODY_CHARS)
+          : r.body,
+    }));
+  return { ...result, responses: trimmedResponses };
+}
+
+function persistState() {
+  const resultEntries = Array.from(RACE_STATE.raceResults.entries())
+    .slice(-MAX_PERSISTED_RESULTS)
+    .map(([k, v]) => [k, toPersistableResult(v)]);
+
+  chrome.storage.local
+    .set({
+      [STORAGE_STATE_KEY]: {
+        interceptedEndpoints: Array.from(
+          RACE_STATE.interceptedEndpoints.entries(),
+        ),
+        raceResults: resultEntries,
+        monitoredTabs: Array.from(RACE_STATE.monitoredTabs),
+        savedAt: Date.now(),
+      },
+    })
+    .catch(() => {});
+}
+
+async function restoreState() {
+  try {
+    const data = await chrome.storage.local.get(STORAGE_STATE_KEY);
+    const saved = data[STORAGE_STATE_KEY];
+    if (!saved) return;
+
+    // Merge rather than replace: any activity that happened between service
+    // worker startup and this async restore completing must not be lost.
+    for (const [key, value] of saved.interceptedEndpoints || []) {
+      if (!RACE_STATE.interceptedEndpoints.has(key)) {
+        RACE_STATE.interceptedEndpoints.set(key, value);
       }
-      return new TextDecoder("utf-8").decode(combined);
-    } catch (e) {
-      return null;
     }
+    for (const [key, value] of saved.raceResults || []) {
+      if (!RACE_STATE.raceResults.has(key)) {
+        RACE_STATE.raceResults.set(key, value);
+      }
+    }
+    for (const tabId of saved.monitoredTabs || []) {
+      RACE_STATE.monitoredTabs.add(tabId);
+    }
+  } catch (e) {
+    // Storage unavailable/corrupted - continue with a clean in-memory state.
   }
-
-  return null;
 }
 
-function guessContentType(bodyString) {
-  if (!bodyString) return null;
-  const trimmed = bodyString.trim();
-  if (
-    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
-    (trimmed.startsWith("[") && trimmed.endsWith("]"))
-  ) {
-    try {
-      JSON.parse(trimmed);
-      return "application/json";
-    } catch (e) {
-      // not valid JSON, fall through
-    }
-  }
-  return "application/x-www-form-urlencoded";
+function persistSettings() {
+  chrome.storage.local
+    .set({ [STORAGE_SETTINGS_KEY]: { ...SETTINGS } })
+    .catch(() => {});
 }
+
+async function restoreSettings() {
+  try {
+    const data = await chrome.storage.local.get(STORAGE_SETTINGS_KEY);
+    const saved = data[STORAGE_SETTINGS_KEY];
+    if (saved) {
+      SETTINGS.scopeEnabled = !!saved.scopeEnabled;
+      SETTINGS.scopeList = Array.isArray(saved.scopeList)
+        ? saved.scopeList
+        : [];
+    }
+  } catch (e) {
+    // Keep defaults.
+  }
+}
+
+restoreState();
+restoreSettings();
+
+// ============================================================
+// TOOLBAR BADGE
+// ============================================================
+
+function updateBadge(tabId) {
+  if (typeof tabId !== "number" || tabId < 0) return;
+  const count = Array.from(RACE_STATE.interceptedEndpoints.values()).filter(
+    (e) => e.tabId === tabId,
+  ).length;
+  chrome.action
+    .setBadgeText({ tabId, text: count > 0 ? String(count) : "" })
+    .catch(() => {});
+  chrome.action
+    .setBadgeBackgroundColor({ tabId, color: "#f85149" })
+    .catch(() => {});
+}
+
+function clearBadge(tabId) {
+  chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {});
+}
+
+// Clean up per-tab state when a tab closes, so badges/endpoints don't pile
+// up forever for tabs that no longer exist.
+chrome.tabs.onRemoved.addListener((tabId) => {
+  RACE_STATE.monitoredTabs.delete(tabId);
+  persistState();
+});
+
+// --- Racable endpoint patterns (RACE_SIGNATURES) now live in lib/race-logic.js ---
 
 // Tab monitoring via webRequest
 chrome.webRequest.onBeforeRequest.addListener(
@@ -140,64 +180,66 @@ chrome.webRequest.onBeforeRequest.addListener(
     }
 
     // Check if this is a race candidate
-    const match = isRaceCandidate(details);
-    if (match) {
-      const key = `${details.tabId}:${details.url}`;
-      if (!RACE_STATE.interceptedEndpoints.has(key)) {
-        RACE_STATE.interceptedEndpoints.set(key, {
-          url: details.url,
-          method: details.method,
-          type: match.type,
-          tabId: details.tabId,
-          firstSeen: Date.now(),
-          hitCount: 1,
-          body: bodyString,
-          contentType: guessContentType(bodyString),
-          frameId: details.frameId,
-        });
+    const match = isRaceCandidate({
+      url: details.url,
+      method: details.method,
+      bodyString,
+    });
+    if (!match) return;
 
-        const newCandidate = RACE_STATE.interceptedEndpoints.get(key);
+    // Scope enforcement: if the user has turned scoping on, silently ignore
+    // anything outside their configured target list.
+    if (!isInScope(details.url, SETTINGS.scopeList, SETTINGS.scopeEnabled)) {
+      return;
+    }
 
-        // Notify content script in the page
-        chrome.tabs
-          .sendMessage(details.tabId, {
-            action: "race_candidate_detected",
-            data: newCandidate,
-          })
-          .catch(() => {}); // content script might not be ready
+    const key = `${details.tabId}:${details.url}`;
+    if (!RACE_STATE.interceptedEndpoints.has(key)) {
+      RACE_STATE.interceptedEndpoints.set(key, {
+        url: details.url,
+        method: details.method,
+        type: match.type,
+        tabId: details.tabId,
+        firstSeen: Date.now(),
+        hitCount: 1,
+        body: bodyString,
+        contentType: guessContentType(bodyString),
+        frameId: details.frameId,
+      });
 
-        // Notify any open popup/panel so they can live-update
-        chrome.runtime
-          .sendMessage({
-            action: "race_candidate_detected",
-            data: newCandidate,
-          })
-          .catch(() => {});
-      } else {
-        const ep = RACE_STATE.interceptedEndpoints.get(key);
-        ep.hitCount++;
-        ep.lastSeen = Date.now();
-        if (!ep.body && bodyString) {
-          ep.body = bodyString;
-          ep.contentType = guessContentType(bodyString);
-        }
+      const newCandidate = RACE_STATE.interceptedEndpoints.get(key);
+      persistState();
+      updateBadge(details.tabId);
+
+      // Notify content script in the page
+      chrome.tabs
+        .sendMessage(details.tabId, {
+          action: "race_candidate_detected",
+          data: newCandidate,
+        })
+        .catch(() => {}); // content script might not be ready
+
+      // Notify any open popup/panel so they can live-update
+      chrome.runtime
+        .sendMessage({
+          action: "race_candidate_detected",
+          data: newCandidate,
+        })
+        .catch(() => {});
+    } else {
+      const ep = RACE_STATE.interceptedEndpoints.get(key);
+      ep.hitCount++;
+      ep.lastSeen = Date.now();
+      if (!ep.body && bodyString) {
+        ep.body = bodyString;
+        ep.contentType = guessContentType(bodyString);
       }
+      persistState();
     }
   },
   { urls: ["<all_urls>"] },
   ["requestBody"],
 );
-
-function isRaceCandidate(details) {
-  if (details.method === "GET") return null;
-  const url = details.url;
-  for (const sig of RACE_SIGNATURES) {
-    if (sig.pattern.test(url) && sig.method.includes(details.method)) {
-      return sig;
-    }
-  }
-  return null;
-}
 
 // Listen for commands from popup / content
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -244,10 +286,36 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ endpoints: tabEndpoints });
       break;
 
-    case "clear_results":
+    case "clear_results": {
+      const affectedTabIds = new Set([
+        ...Array.from(RACE_STATE.interceptedEndpoints.values()).map(
+          (e) => e.tabId,
+        ),
+        ...RACE_STATE.monitoredTabs,
+      ]);
       RACE_STATE.raceResults.clear();
       RACE_STATE.interceptedEndpoints.clear();
+      affectedTabIds.forEach((tabId) => clearBadge(tabId));
+      persistState();
       sendResponse({ status: "ok" });
+      break;
+    }
+
+    case "get_settings":
+      sendResponse({ settings: { ...SETTINGS } });
+      break;
+
+    case "set_settings":
+      if (typeof msg.settings?.scopeEnabled === "boolean") {
+        SETTINGS.scopeEnabled = msg.settings.scopeEnabled;
+      }
+      if (Array.isArray(msg.settings?.scopeList)) {
+        SETTINGS.scopeList = msg.settings.scopeList
+          .map((d) => String(d).trim().toLowerCase())
+          .filter(Boolean);
+      }
+      persistSettings();
+      sendResponse({ status: "ok", settings: { ...SETTINGS } });
       break;
 
     case "open_panel":
@@ -261,6 +329,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 function startMonitoring(tabId) {
   RACE_STATE.monitoredTabs.add(tabId);
+  persistState();
   chrome.tabs
     .sendMessage(tabId, {
       action: "monitoring_started",
@@ -270,6 +339,7 @@ function startMonitoring(tabId) {
 
 function stopMonitoring(tabId) {
   RACE_STATE.monitoredTabs.delete(tabId);
+  persistState();
 }
 
 // ============================================================
@@ -284,6 +354,7 @@ async function triggerRace(tabId, endpoint, options = {}) {
     headers = {},
     body = null,
     mode = "burst", // burst | staggered | window_scan
+    csrfSource = null,
   } = options;
 
   // Fall back to the request body/content-type that was captured when the
@@ -316,6 +387,7 @@ async function triggerRace(tabId, endpoint, options = {}) {
         body: finalBody,
         concurrency: concurrency,
         delay: delay,
+        csrfSource: csrfSource,
       });
 
       if (response && response.results) {
@@ -336,6 +408,7 @@ async function triggerRace(tabId, endpoint, options = {}) {
           body: finalBody,
           concurrency: conc,
           delay: 0,
+          csrfSource: csrfSource,
         });
         if (resp && resp.results) {
           result.responses.push(...resp.results);
@@ -360,6 +433,7 @@ async function triggerRace(tabId, endpoint, options = {}) {
           body: finalBody,
           concurrency: 50,
           delay: msDelay,
+          csrfSource: csrfSource,
         });
         if (resp && resp.results) {
           result.responses.push(...resp.results);
@@ -383,6 +457,7 @@ async function triggerRace(tabId, endpoint, options = {}) {
       timestamp: Date.now(),
       tabId: tabId,
     });
+    persistState();
 
     // Broadcast result to the page's content script
     chrome.tabs
@@ -440,6 +515,7 @@ async function triggerRaceAdvanced(tabId, endpoint, options = {}) {
       concurrency: options.concurrency || 100,
       useSharedBuffer: true,
       measureWindow: true,
+      csrfSource: options.csrfSource || null,
     });
 
     if (response) {
@@ -470,6 +546,7 @@ async function triggerRaceAdvanced(tabId, endpoint, options = {}) {
     timestamp: Date.now(),
     tabId: tabId,
   });
+  persistState();
 
   chrome.tabs
     .sendMessage(tabId, {
@@ -489,173 +566,9 @@ async function triggerRaceAdvanced(tabId, endpoint, options = {}) {
 }
 
 // ============================================================
-// ANALYSIS ENGINE
+// ANALYSIS ENGINE (analyzeRaceWindow, detectAnomalies, simpleHash) now live
+// in lib/race-logic.js
 // ============================================================
-
-function analyzeRaceWindow(responses) {
-  if (!responses || responses.length < 2) return null;
-
-  const timestamps = responses
-    .filter((r) => r.timestamp)
-    .map((r) => r.timestamp)
-    .sort((a, b) => a - b);
-
-  if (timestamps.length < 2) return null;
-
-  const minTime = timestamps[0];
-  const maxTime = timestamps[timestamps.length - 1];
-  const spread = maxTime - minTime;
-
-  // Also look at server-side processing time differences
-  const durations = responses
-    .filter((r) => r.duration !== undefined)
-    .map((r) => r.duration);
-
-  // Return race window info
-  return {
-    totalSpread: spread,
-    minTime: minTime,
-    maxTime: maxTime,
-    requestCount: responses.length,
-    avgDuration: durations.length
-      ? durations.reduce((a, b) => a + b, 0) / durations.length
-      : null,
-    analysis:
-      spread < 50
-        ? "CRITICAL_WINDOW"
-        : spread < 200
-          ? "NARROW_WINDOW"
-          : spread < 1000
-            ? "MODERATE_WINDOW"
-            : "WIDE_WINDOW",
-  };
-}
-
-function detectAnomalies(responses, endpoint) {
-  const anomalies = [];
-
-  // Group by status code
-  const statusCounts = {};
-  const bodyHashes = new Map();
-  const successBodies = [];
-
-  for (const resp of responses) {
-    if (!resp) continue;
-
-    const status = resp.status || 0;
-    statusCounts[status] = (statusCounts[status] || 0) + 1;
-
-    // Hash response body for dedup comparison
-    if (resp.body) {
-      const hash = simpleHash(resp.body);
-      if (!bodyHashes.has(hash)) {
-        bodyHashes.set(hash, []);
-      }
-      bodyHashes.get(hash).push(resp);
-    }
-
-    // Track 2xx responses
-    if (status >= 200 && status < 300) {
-      successBodies.push(resp);
-    }
-  }
-
-  // Anomaly 1: Multiple successful mutations (race won)
-  if (successBodies.length > 1) {
-    // Check if we got multiple unique success responses
-    const uniqueSuccesses = new Set(
-      successBodies.map((r) =>
-        simpleHash(JSON.stringify({ status: r.status, body: r.body })),
-      ),
-    );
-    if (uniqueSuccesses.size >= 2) {
-      anomalies.push({
-        type: "MULTIPLE_SUCCESS",
-        severity: "CRITICAL",
-        detail: `Received ${successBodies.length} successful responses (${uniqueSuccesses.size} unique) - race condition confirmed`,
-        count: successBodies.length,
-        uniqueCount: uniqueSuccesses.size,
-      });
-    }
-  }
-
-  // Anomaly 2: Mixed status codes (some succeeded, some failed)
-  const successCount =
-    statusCounts[200] ||
-    statusCounts[201] ||
-    statusCounts[202] ||
-    statusCounts[204] ||
-    0;
-  const failureCount =
-    (statusCounts[400] || 0) +
-    (statusCounts[409] || 0) +
-    (statusCounts[429] || 0) +
-    (statusCounts[500] || 0);
-
-  if (successCount > 0 && failureCount > 0 && successCount < responses.length) {
-    anomalies.push({
-      type: "MIXED_STATUS",
-      severity: "HIGH",
-      detail: `Mixed responses: ${successCount} success vs ${failureCount} failures - race window detected`,
-      successCount,
-      failureCount,
-      total: responses.length,
-    });
-  }
-
-  // Anomaly 3: Duplicate bodies (check got applied twice)
-  for (const [hash, group] of bodyHashes) {
-    if (group.length > 1) {
-      const statuses = group.map((r) => r.status);
-      const uniqueStatuses = new Set(statuses);
-      if (uniqueStatuses.size === 1 && uniqueStatuses.has(200)) {
-        // Same success body appeared multiple times - likely double-applied
-        anomalies.push({
-          type: "DUPLICATE_APPLICATION",
-          severity: "CRITICAL",
-          detail: `Same response body appeared ${group.length} times - operation was applied multiple times`,
-          count: group.length,
-          bodyPreview: (group[0].body || "").substring(0, 200),
-        });
-      }
-    }
-  }
-
-  // Anomaly 4: Timing anomalies (outliers)
-  const durations = responses.filter((r) => r.duration).map((r) => r.duration);
-  if (durations.length > 3) {
-    durations.sort((a, b) => a - b);
-    const q1 = durations[Math.floor(durations.length * 0.25)];
-    const q3 = durations[Math.floor(durations.length * 0.75)];
-    const iqr = q3 - q1;
-    const outliers = durations.filter((d) => d > q3 + 1.5 * iqr);
-
-    if (outliers.length > 0 && outliers.length < durations.length * 0.3) {
-      anomalies.push({
-        type: "TIMING_ANOMALY",
-        severity: "MEDIUM",
-        detail: `${outliers.length} request(s) took significantly different time - possible lock contention`,
-        outlierCount: outliers.length,
-        iqr: iqr,
-        medianLatency: durations[Math.floor(durations.length / 2)],
-      });
-    }
-  }
-
-  return anomalies;
-}
-
-function simpleHash(str) {
-  if (!str) return "empty";
-  let hash = 0;
-  const s = typeof str === "string" ? str : JSON.stringify(str);
-  for (let i = 0; i < s.length; i++) {
-    const char = s.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash = hash & hash; // Convert to 32bit integer
-  }
-  return "h" + Math.abs(hash).toString(36);
-}
 
 // Report generation
 function generateReport(tabId) {

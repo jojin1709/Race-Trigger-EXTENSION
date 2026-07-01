@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Race Trigger - TOCTOU Auto-Exploit",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Advanced race condition detection and exploitation engine. Auto-detects TOCTOU vulnerabilities and exploits them with parallel request bursts.",
   "author": "Jojin John",
   "browser_specific_settings": {
@@ -18,16 +18,14 @@
     "tabs",
     "unlimitedStorage"
   ],
-  "host_permissions": [
-    "<all_urls>"
-  ],
+  "host_permissions": ["<all_urls>"],
   "background": {
-    "scripts": ["background.js"]
+    "scripts": ["lib/race-logic.js", "background.js"]
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["lib/race-logic.js", "content.js"],
       "run_at": "document_start",
       "all_frames": true
     }

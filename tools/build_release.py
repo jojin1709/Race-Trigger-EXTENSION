@@ -36,7 +36,7 @@ RUNTIME_FILES = [
     "panel.js",
     "styles.css",
 ]
-RUNTIME_DIRS = ["icons"]
+RUNTIME_DIRS = ["icons", "lib"]
 
 
 def get_version():

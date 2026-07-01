@@ -100,23 +100,49 @@
                 color: var(--text-secondary);
             }
 
-            .race-btn {
-                background: var(--blue-bg);
+            .action-btns {
+                display: flex;
+                gap: 6px;
+            }
+            .race-btn,
+            .edit-btn,
+            .view-btn {
                 color: #fff;
                 border: none;
                 border-radius: 6px;
-                padding: 5px 14px;
-                font-size: 11.5px;
+                padding: 5px 12px;
+                font-size: 11px;
                 font-weight: 600;
                 cursor: pointer;
                 transition:
                     background 0.15s,
                     transform 0.1s;
             }
+            .race-btn {
+                background: var(--blue-bg);
+            }
             .race-btn:hover {
                 background: #388bfd;
             }
-            .race-btn:active {
+            .edit-btn {
+                background: var(--bg-tertiary);
+                color: var(--text-primary);
+                border: 1px solid var(--border);
+            }
+            .edit-btn:hover {
+                background: #30363d;
+            }
+            .view-btn {
+                background: var(--bg-tertiary);
+                color: var(--text-primary);
+                border: 1px solid var(--border);
+            }
+            .view-btn:hover {
+                background: #30363d;
+            }
+            .race-btn:active,
+            .edit-btn:active,
+            .view-btn:active {
                 transform: scale(0.96);
             }
 
@@ -243,6 +269,95 @@
                 color: var(--text-muted);
                 font-size: 12px;
             }
+
+            /* --- Modals --- */
+            .modal-overlay {
+                position: fixed;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.6);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                z-index: 1000;
+            }
+            .modal {
+                background: var(--bg-secondary);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 20px;
+                width: 480px;
+                max-width: 92vw;
+                max-height: 88vh;
+                overflow-y: auto;
+                box-shadow: var(--shadow);
+            }
+            .modal.modal-wide {
+                width: 720px;
+            }
+            .modal h3 {
+                margin: 0 0 14px 0;
+                color: var(--blue);
+                font-size: 15px;
+            }
+            .modal label {
+                display: block;
+                font-size: 10.5px;
+                color: var(--text-secondary);
+                margin: 10px 0 4px 0;
+            }
+            .modal label:first-of-type {
+                margin-top: 0;
+            }
+            .modal input[type="text"],
+            .modal input[type="number"],
+            .modal select,
+            .modal textarea {
+                width: 100%;
+                background: var(--bg-tertiary);
+                color: var(--text-primary);
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                padding: 8px;
+                font-size: 12px;
+                font-family: "SF Mono", Consolas, monospace;
+                resize: vertical;
+            }
+            .modal select {
+                font-family: inherit;
+            }
+            .modal-row {
+                display: flex;
+                gap: 10px;
+            }
+            .modal-row > div {
+                flex: 1;
+            }
+            .modal-hint {
+                font-size: 10.5px;
+                color: var(--text-muted);
+                line-height: 1.5;
+                margin: 10px 0 0 0;
+            }
+            .modal-hint code {
+                background: var(--bg-tertiary);
+                padding: 1px 4px;
+                border-radius: 3px;
+            }
+            .modal-actions {
+                display: flex;
+                justify-content: flex-end;
+                gap: 8px;
+                margin-top: 16px;
+            }
+            .response-body-preview {
+                max-width: 320px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                font-family: "SF Mono", Consolas, monospace;
+                font-size: 10.5px;
+                color: var(--text-secondary);
+            }
         </style>
     </head>
     <body>
@@ -343,7 +458,7 @@
 
             <div class="card card-full">
                 <h3>
-                    🔍 Race Results & Anomalies
+                    🔍 Race Results &amp; Anomalies
                     <span class="count" id="resultsCount"></span>
                 </h3>
                 <div id="resultsContainer">
@@ -355,6 +470,7 @@
                                 <th>Race Window</th>
                                 <th>Status</th>
                                 <th>Timestamp</th>
+                                <th>Detail</th>
                             </tr>
                         </thead>
                         <tbody id="resultsBody"></tbody>
@@ -367,6 +483,127 @@
                 <div class="log-area" id="activityLog">
                     [System] Race Trigger initialized<br />[System] Monitoring
                     active on all tabs<br />
+                </div>
+            </div>
+        </div>
+
+        <!-- Request Editor Modal -->
+        <div id="editorOverlay" class="modal-overlay" style="display: none">
+            <div class="modal">
+                <h3>✏️ Edit &amp; Race Request</h3>
+
+                <label for="editorUrl">URL</label>
+                <input type="text" id="editorUrl" readonly />
+
+                <div class="modal-row">
+                    <div>
+                        <label for="editorMethod">Method</label>
+                        <select id="editorMethod">
+                            <option value="POST">POST</option>
+                            <option value="PUT">PUT</option>
+                            <option value="PATCH">PATCH</option>
+                            <option value="DELETE">DELETE</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="editorMode">Mode</label>
+                        <select id="editorMode">
+                            <option value="burst">Burst</option>
+                            <option value="staggered">Staggered</option>
+                            <option value="window_scan">Window Scan</option>
+                            <option value="advanced">
+                                Advanced (Web Workers)
+                            </option>
+                        </select>
+                    </div>
+                </div>
+
+                <label for="editorHeaders">Headers (JSON)</label>
+                <textarea id="editorHeaders" rows="3"></textarea>
+
+                <label for="editorBody">Body</label>
+                <textarea id="editorBody" rows="4"></textarea>
+
+                <div class="modal-row">
+                    <div>
+                        <label for="editorConcurrency">Concurrency</label>
+                        <input
+                            type="number"
+                            id="editorConcurrency"
+                            value="100"
+                            min="1"
+                            max="500"
+                        />
+                    </div>
+                    <div>
+                        <label for="editorDelay">Delay (ms)</label>
+                        <input
+                            type="number"
+                            id="editorDelay"
+                            value="0"
+                            min="0"
+                            max="5000"
+                        />
+                    </div>
+                </div>
+
+                <div class="modal-row">
+                    <div>
+                        <label for="editorCsrfType">CSRF Source</label>
+                        <select id="editorCsrfType">
+                            <option value="none">None</option>
+                            <option value="meta">Meta tag</option>
+                            <option value="cookie">Cookie</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="editorCsrfName">Name</label>
+                        <input
+                            type="text"
+                            id="editorCsrfName"
+                            placeholder="csrf-token"
+                        />
+                    </div>
+                </div>
+
+                <p class="modal-hint">
+                    Use <code>{{CSRF}}</code> in the body/headers above to
+                    auto-substitute a live token read from the page right before
+                    the burst fires.
+                </p>
+
+                <div class="modal-actions">
+                    <button class="clear-btn" id="editorCancelBtn">
+                        Cancel
+                    </button>
+                    <button class="export-btn" id="editorFireBtn">
+                        🚀 Fire Race
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Response Drill-down Modal -->
+        <div id="responsesOverlay" class="modal-overlay" style="display: none">
+            <div class="modal modal-wide">
+                <h3>🔍 Individual Responses</h3>
+                <div style="max-height: 60vh; overflow-y: auto">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Status</th>
+                                <th>Duration</th>
+                                <th>Body Preview</th>
+                            </tr>
+                        </thead>
+                        <tbody id="responsesBody"></tbody>
+                    </table>
+                </div>
+                <div class="modal-actions">
+                    <button class="clear-btn" id="responsesCloseBtn">
+                        Close
+                    </button>
                 </div>
             </div>
         </div>
