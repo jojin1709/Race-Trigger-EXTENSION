@@ -104,8 +104,9 @@ Race Trigger doesn't just blast requests — it **finds the exact race window**:
 
 ```
 race-trigger/
-├── manifest.json          # Chrome extension manifest (V3)
-├── background.js          # Service worker — orchestrator, request interceptor, analysis engine
+├── manifest.json          # Chrome/Chromium extension manifest (MV3)
+├── manifest.firefox.json  # Firefox variant of the manifest (see below)
+├── background.js          # Service worker / background script — orchestrator, request interceptor, analysis engine
 ├── content.js             # Content script — XHR/fetch hook, parallel execution engine
 ├── worker.js              # Standalone Web Worker for true parallel requests
 ├── inject.js              # Dynamic script injector for sandboxed contexts
@@ -114,13 +115,29 @@ race-trigger/
 ├── panel.html             # Full analysis dashboard
 ├── panel.js               # Dashboard controller
 ├── styles.css             # Global styles (dark theme)
-└── icons/
-    ├── icon16.png
-    ├── icon32.png
-    ├── icon48.png
-    ├── icon96.png
-    └── icon128.png
+├── icons/
+│   ├── icon16.png
+│   ├── icon32.png
+│   ├── icon48.png
+│   ├── icon96.png
+│   └── icon128.png
+└── tools/
+    ├── make_icons.py      # Regenerates the icon set
+    └── build_release.py   # Packages the Chrome .zip, Firefox .zip, and Firefox .xpi
 ```
+
+### Why two manifests?
+
+Chrome (Manifest V3) and Firefox (Manifest V3) agree on most of the spec, but differ on a few keys this extension relies on:
+
+| Key | Chrome (`manifest.json`) | Firefox (`manifest.firefox.json`) |
+|---|---|---|
+| Background | `background.service_worker` | `background.scripts` (event page) |
+| Extension ID | n/a | `browser_specific_settings.gecko.id` |
+| `debugger` permission | present (unused) | removed — Firefox has no equivalent API |
+| `match_origin_as_fallback` | present | removed — Chrome-only manifest key |
+
+All of the actual extension logic (`background.js`, `content.js`, etc.) is identical between the two — only the manifest changes. `tools/build_release.py` packages each variant with the correct manifest automatically.
 
 ### Component Breakdown
 
@@ -148,10 +165,12 @@ race-trigger/
 
 ### Prerequisites
 
-- **Google Chrome** 92+ (or Chromium-based browser)
+- **Google Chrome 92+**, **Firefox 115+**, or another Chromium-based browser (Edge, Brave)
 - **Authorization**: You must own or have written permission to test the target
 
-### Install from Source
+Grab pre-built packages from the [Releases page](https://github.com/jojin1709/Race-Trigger-EXTENSION/releases), or build/install from source below.
+
+### Chrome / Edge / Brave — Install from Source
 
 1. Download or clone this repository:
    ```
@@ -160,8 +179,38 @@ race-trigger/
 2. Open `chrome://extensions/`
 3. Enable **Developer Mode** (top-right toggle)
 4. Click **"Load unpacked"**
-5. Select the folder you just cloned/downloaded
+5. Select the folder you just cloned/downloaded (it will use `manifest.json`)
 6. Pin the extension to your toolbar for quick access
+
+Or, if you downloaded `race-trigger-chrome-v2.0.0.zip` from the Releases page, unzip it first, then "Load unpacked" that unzipped folder.
+
+### Firefox — Install from Source (temporary add-on)
+
+Firefox requires every add-on to be **signed by Mozilla** before it can be installed permanently in standard release Firefox. The `.xpi` built by this repo is **unsigned**, so the easiest way to run it locally is as a temporary add-on:
+
+1. Clone the repo (see above)
+2. Rename/copy `manifest.firefox.json` over `manifest.json` **in a copy of the project folder** (or just use `tools/build_release.py`, see below, which does this for you)
+3. Open `about:debugging#/runtime/this-firefox`
+4. Click **"Load Temporary Add-on…"**
+5. Select any file inside the folder (e.g. `manifest.json`) — Firefox loads the whole directory
+
+> ⚠️ Temporary add-ons are removed when Firefox restarts. For a persistent install, either:
+> - Submit `race-trigger-firefox-v2.0.0.xpi` to [addons.mozilla.org](https://addons.mozilla.org/developers/) for signing (self-distribution/"unlisted" signing is free and doesn't require public listing), then install the signed `.xpi` Mozilla gives you back, **or**
+> - Use Firefox Developer Edition/Nightly/ESR with `xpinstall.signatures.required` set to `false` in `about:config` (not recommended outside of testing).
+
+### Building the Release Packages
+
+Requires Python 3 (stdlib only, no extra dependencies for this script):
+
+```
+python tools/build_release.py
+```
+
+This produces, in `dist/` (git-ignored, not committed):
+
+- `race-trigger-chrome-v<version>.zip` — Chrome/Edge/Brave, ready to upload to the Chrome Web Store or unzip + "Load unpacked"
+- `race-trigger-firefox-v<version>.zip` — Firefox source package (e.g. for AMO submission)
+- `race-trigger-firefox-v<version>.xpi` — Firefox add-on package (same contents as the zip above, `.xpi` is just the extension Firefox expects)
 
 ### Verify Installation
 
@@ -591,10 +640,10 @@ When you discover race conditions:
 
 | Browser | Status | Notes |
 |---|---|---|
-| Chrome 92+ | ✅ Full Support | Manifest V3, SAB support |
+| Chrome 92+ | ✅ Full Support | Manifest V3, SAB support, use `manifest.json` |
 | Edge (Chromium) | ✅ Full Support | Same as Chrome |
 | Brave | ✅ Supported | May need fingerprinting protection off |
-| Firefox | ⚠️ Partial | Manifest V3 support in Firefox differs (event pages instead of a true service worker); some adjustments to `manifest.json` are needed before loading as a temporary add-on |
+| Firefox 115+ | ✅ Supported | Use `manifest.firefox.json` (or the pre-built `.xpi`/`.zip`) — see [Installation](#-installation). Unsigned `.xpi` only loads as a temporary add-on unless signed via AMO |
 | Safari | ❌ Not Supported | Limited extension APIs |
 
 The icon set (`icons/icon16.png` through `icon128.png`) includes 16/32/48/96/128px variants so the toolbar icon renders sharp in both Chrome and Firefox at any display density.
