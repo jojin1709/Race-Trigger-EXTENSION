@@ -1,0 +1,154 @@
+/* Race Trigger v2.0 - Global Styles */
+
+:root {
+    --bg-primary: #0d1117;
+    --bg-secondary: #161b22;
+    --bg-tertiary: #21262d;
+    --border: #30363d;
+    --text-primary: #c9d1d9;
+    --text-secondary: #8b949e;
+    --text-muted: #484f58;
+    --blue: #58a6ff;
+    --blue-bg: #1f6feb;
+    --green: #3fb950;
+    --green-bg: #238636;
+    --red: #f85149;
+    --red-bg: #da3633;
+    --yellow: #d29922;
+    --purple: #bc8cff;
+    --teal: #39d2c0;
+    --radius: 8px;
+    --shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family:
+        "Segoe UI",
+        -apple-system,
+        BlinkMacSystemFont,
+        system-ui,
+        sans-serif;
+    margin: 0;
+    padding: 0;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+}
+::-webkit-scrollbar-track {
+    background: var(--bg-primary);
+}
+::-webkit-scrollbar-thumb {
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+}
+
+input,
+select,
+textarea,
+button {
+    font-family: inherit;
+}
+
+a {
+    color: var(--blue);
+    text-decoration: none;
+}
+a:hover {
+    text-decoration: underline;
+}
+
+.badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+.badge.cart,
+.badge.POST {
+    background: #1f6feb33;
+    color: var(--blue);
+}
+.badge.coupon,
+.badge.PUT {
+    background: #23863633;
+    color: var(--green);
+}
+.badge.vote {
+    background: #d2992233;
+    color: var(--yellow);
+}
+.badge.financial,
+.badge.PATCH {
+    background: #da363333;
+    color: var(--red);
+}
+.badge.inventory {
+    background: #bc8cff33;
+    color: var(--purple);
+}
+.badge.auth {
+    background: #58a6ff33;
+    color: var(--blue);
+}
+.badge.token {
+    background: #39d2c033;
+    color: var(--teal);
+}
+.badge.generic,
+.badge.DELETE {
+    background: #8b949e33;
+    color: var(--text-secondary);
+}
+
+/* Animations */
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+@keyframes pulse {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.5;
+    }
+}
+@keyframes slideIn {
+    from {
+        transform: translateX(-20px);
+        opacity: 0;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+.fade-in {
+    animation: fadeIn 0.3s ease;
+}
+.pulse {
+    animation: pulse 1.5s infinite;
+}

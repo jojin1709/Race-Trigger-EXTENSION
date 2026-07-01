@@ -1,0 +1,376 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Race Trigger - Full Dashboard</title>
+        <link rel="stylesheet" href="styles.css" />
+        <style>
+            body {
+                background: var(--bg-primary);
+                color: var(--text-primary);
+                margin: 0;
+                padding: 24px;
+            }
+            h1 {
+                color: var(--blue);
+                font-size: 22px;
+                margin: 0 0 4px 0;
+            }
+            .subtitle {
+                color: var(--text-secondary);
+                margin-bottom: 24px;
+                font-size: 13px;
+            }
+
+            .grid {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 16px;
+                margin-bottom: 20px;
+            }
+            .card {
+                background: var(--bg-secondary);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 16px;
+                transition: border-color 0.15s;
+            }
+            .card:hover {
+                border-color: #3d444d;
+            }
+            .card h3 {
+                margin: 0 0 12px 0;
+                font-size: 13px;
+                color: var(--blue);
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+            .card h3 .count {
+                font-size: 11px;
+                color: var(--text-secondary);
+                font-weight: 400;
+            }
+            .card-full {
+                grid-column: 1 / -1;
+            }
+
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            th {
+                text-align: left;
+                padding: 8px;
+                border-bottom: 1px solid var(--border);
+                color: var(--text-secondary);
+                font-weight: 600;
+                font-size: 10.5px;
+                text-transform: uppercase;
+                letter-spacing: 0.4px;
+            }
+            td {
+                padding: 8px;
+                border-bottom: 1px solid var(--bg-tertiary);
+                vertical-align: middle;
+            }
+            tbody tr {
+                transition: background 0.15s;
+            }
+            tbody tr:hover {
+                background: rgba(255, 255, 255, 0.02);
+            }
+            tbody tr:last-child td {
+                border-bottom: none;
+            }
+
+            .critical {
+                color: var(--red);
+                font-weight: 600;
+            }
+            .high {
+                color: var(--yellow);
+                font-weight: 600;
+            }
+            .medium {
+                color: var(--blue);
+            }
+            .low {
+                color: var(--text-secondary);
+            }
+
+            .race-btn {
+                background: var(--blue-bg);
+                color: #fff;
+                border: none;
+                border-radius: 6px;
+                padding: 5px 14px;
+                font-size: 11.5px;
+                font-weight: 600;
+                cursor: pointer;
+                transition:
+                    background 0.15s,
+                    transform 0.1s;
+            }
+            .race-btn:hover {
+                background: #388bfd;
+            }
+            .race-btn:active {
+                transform: scale(0.96);
+            }
+
+            .export-btn,
+            .clear-btn {
+                padding: 9px 18px;
+                border: none;
+                border-radius: 6px;
+                cursor: pointer;
+                font-size: 12.5px;
+                font-weight: 600;
+                transition:
+                    background 0.15s,
+                    transform 0.1s;
+            }
+            .export-btn {
+                background: var(--blue-bg);
+                color: #fff;
+            }
+            .export-btn:hover {
+                background: #388bfd;
+            }
+            .clear-btn {
+                background: var(--red-bg);
+                color: #fff;
+                margin-left: 8px;
+            }
+            .clear-btn:hover {
+                background: var(--red);
+            }
+            .export-btn:active,
+            .clear-btn:active {
+                transform: scale(0.97);
+            }
+
+            .chart-container {
+                height: 160px;
+                display: flex;
+                align-items: flex-end;
+                gap: 6px;
+                padding: 8px 4px 0;
+                overflow-x: auto;
+            }
+            .bar {
+                width: 20px;
+                flex: none;
+                min-height: 3px;
+                border-radius: 3px 3px 0 0;
+                transition:
+                    height 0.3s,
+                    opacity 0.15s;
+                cursor: default;
+            }
+            .bar:hover {
+                opacity: 0.75;
+            }
+            .chart-legend {
+                display: flex;
+                gap: 16px;
+                margin-top: 10px;
+                font-size: 10.5px;
+                color: var(--text-secondary);
+            }
+            .chart-legend span {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .chart-legend i {
+                width: 9px;
+                height: 9px;
+                border-radius: 2px;
+                display: inline-block;
+            }
+
+            .stats-grid {
+                display: grid;
+                grid-template-columns: repeat(4, 1fr);
+                gap: 12px;
+                margin-bottom: 20px;
+            }
+            .stat-box {
+                background: var(--bg-secondary);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 14px 12px;
+                text-align: center;
+                transition:
+                    border-color 0.15s,
+                    transform 0.15s;
+            }
+            .stat-box:hover {
+                border-color: #3d444d;
+                transform: translateY(-1px);
+            }
+            .stat-box .val {
+                font-size: 26px;
+                font-weight: 700;
+                line-height: 1.2;
+            }
+            .stat-box .lbl {
+                font-size: 10px;
+                color: var(--text-secondary);
+                text-transform: uppercase;
+                letter-spacing: 0.4px;
+                margin-top: 5px;
+            }
+
+            .log-area {
+                background: var(--bg-primary);
+                border: 1px solid var(--bg-tertiary);
+                border-radius: 6px;
+                padding: 12px;
+                font-family: "SF Mono", Consolas, monospace;
+                font-size: 11px;
+                max-height: 220px;
+                overflow-y: auto;
+                white-space: pre-wrap;
+                color: var(--text-secondary);
+            }
+            .empty-cell {
+                padding: 24px 8px;
+                text-align: center;
+                color: var(--text-muted);
+                font-size: 12px;
+            }
+        </style>
+    </head>
+    <body>
+        <div
+            style="
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 24px;
+            "
+        >
+            <div>
+                <h1>⚡ Race Trigger Dashboard</h1>
+                <div class="subtitle">
+                    Advanced TOCTOU Race Condition Analysis Engine
+                </div>
+            </div>
+            <div>
+                <button class="export-btn" id="btnExport">
+                    📥 Export Report
+                </button>
+                <button class="clear-btn" id="btnClearAll">🗑 Clear All</button>
+            </div>
+        </div>
+
+        <div class="stats-grid" id="statsGrid">
+            <div class="stat-box">
+                <div class="val" id="statEndpoints" style="color: var(--blue)">
+                    0
+                </div>
+                <div class="lbl">Endpoints</div>
+            </div>
+            <div class="stat-box">
+                <div class="val" id="statRaces" style="color: var(--blue)">
+                    0
+                </div>
+                <div class="lbl">Races Run</div>
+            </div>
+            <div class="stat-box">
+                <div class="val" id="statVulns" style="color: var(--red)">
+                    0
+                </div>
+                <div class="lbl">Vulns Found</div>
+            </div>
+            <div class="stat-box">
+                <div class="val" id="statWindow" style="color: var(--yellow)">
+                    —
+                </div>
+                <div class="lbl">Avg Race Window</div>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="card card-full">
+                <h3>
+                    📈 Race Window Trend
+                    <span class="count" id="chartCount"></span>
+                </h3>
+                <div id="chartContainer" class="chart-container">
+                    <div class="empty-cell" style="width: 100%">
+                        No race data yet — run an exploit to see timing spread
+                        here.
+                    </div>
+                </div>
+                <div class="chart-legend">
+                    <span
+                        ><i style="background: var(--red)"></i> Vulnerability
+                        confirmed</span
+                    >
+                    <span
+                        ><i style="background: var(--blue)"></i> Clean / no
+                        anomaly</span
+                    >
+                </div>
+            </div>
+
+            <div class="card card-full">
+                <h3>
+                    📋 Detected Endpoints
+                    <span class="count" id="endpointsCount"></span>
+                </h3>
+                <div id="endpointsTableContainer">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Method</th>
+                                <th>Type</th>
+                                <th>URL</th>
+                                <th>Hits</th>
+                                <th>First Seen</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="endpointsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card card-full">
+                <h3>
+                    🔍 Race Results & Anomalies
+                    <span class="count" id="resultsCount"></span>
+                </h3>
+                <div id="resultsContainer">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Endpoint</th>
+                                <th>Anomalies</th>
+                                <th>Race Window</th>
+                                <th>Status</th>
+                                <th>Timestamp</th>
+                            </tr>
+                        </thead>
+                        <tbody id="resultsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card card-full">
+                <h3>📜 Activity Log</h3>
+                <div class="log-area" id="activityLog">
+                    [System] Race Trigger initialized<br />[System] Monitoring
+                    active on all tabs<br />
+                </div>
+            </div>
+        </div>
+
+        <script src="panel.js"></script>
+    </body>
+</html>

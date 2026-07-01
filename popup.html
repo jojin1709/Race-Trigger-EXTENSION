@@ -1,0 +1,481 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>Race Trigger</title>
+        <link rel="stylesheet" href="styles.css" />
+        <style>
+            body {
+                width: 420px;
+                min-height: 500px;
+                margin: 0;
+                padding: 0;
+                background: var(--bg-primary);
+                color: var(--text-primary);
+            }
+            .header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                background: linear-gradient(135deg, #1a1a2e, #16213e);
+                padding: 14px 16px;
+                border-bottom: 1px solid var(--border);
+            }
+            .header h1 {
+                margin: 0;
+                font-size: 17px;
+                color: var(--blue);
+                letter-spacing: 0.2px;
+            }
+            .header .subtitle {
+                font-size: 10.5px;
+                color: var(--text-secondary);
+                margin-top: 3px;
+            }
+            .monitor-badge {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 10.5px;
+                color: var(--text-secondary);
+                background: rgba(255, 255, 255, 0.03);
+                border: 1px solid var(--border);
+                border-radius: 999px;
+                padding: 4px 10px;
+                white-space: nowrap;
+            }
+            .monitor-dot {
+                width: 7px;
+                height: 7px;
+                border-radius: 50%;
+                background: var(--text-muted);
+                flex: none;
+            }
+            .monitor-dot.on {
+                background: var(--green);
+                box-shadow: 0 0 6px var(--green);
+                animation: pulse 2s infinite;
+            }
+
+            .content {
+                padding: 14px 16px;
+            }
+
+            .stat-row {
+                display: flex;
+                gap: 8px;
+                margin-bottom: 14px;
+            }
+            .stat-card {
+                flex: 1;
+                background: var(--bg-secondary);
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                padding: 10px 8px;
+                text-align: center;
+                transition:
+                    border-color 0.15s,
+                    transform 0.15s;
+            }
+            .stat-card:hover {
+                border-color: #3d444d;
+                transform: translateY(-1px);
+            }
+            .stat-card .value {
+                font-size: 22px;
+                font-weight: 700;
+                color: var(--blue);
+                line-height: 1.2;
+            }
+            .stat-card .label {
+                font-size: 9.5px;
+                color: var(--text-secondary);
+                text-transform: uppercase;
+                letter-spacing: 0.4px;
+                margin-top: 3px;
+            }
+            .stat-card.success .value {
+                color: var(--green);
+            }
+            .stat-card.warning .value {
+                color: var(--yellow);
+            }
+            .stat-card.danger .value {
+                color: var(--red);
+            }
+
+            .btn {
+                padding: 9px 16px;
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                cursor: pointer;
+                font-size: 12.5px;
+                font-weight: 600;
+                background: var(--bg-tertiary);
+                color: var(--text-primary);
+                transition:
+                    background 0.15s,
+                    transform 0.1s,
+                    border-color 0.15s;
+                width: 100%;
+                margin-bottom: 8px;
+            }
+            .btn:hover {
+                background: #30363d;
+                border-color: #3d444d;
+            }
+            .btn:active {
+                transform: scale(0.98);
+            }
+            .btn:disabled {
+                opacity: 0.55;
+                cursor: not-allowed;
+                transform: none;
+            }
+            .btn-primary {
+                background: var(--blue-bg);
+                border-color: var(--blue-bg);
+                color: #fff;
+            }
+            .btn-primary:hover {
+                background: #388bfd;
+            }
+            .btn-danger {
+                background: var(--red-bg);
+                border-color: var(--red-bg);
+                color: #fff;
+            }
+            .btn-danger:hover {
+                background: var(--red);
+            }
+            .btn-success {
+                background: var(--green-bg);
+                border-color: var(--green-bg);
+                color: #fff;
+            }
+            .btn-success:hover {
+                background: var(--green);
+            }
+
+            .endpoint-list {
+                max-height: 250px;
+                overflow-y: auto;
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                background: var(--bg-secondary);
+            }
+            .endpoint-item {
+                padding: 9px 12px;
+                border-bottom: 1px solid var(--bg-tertiary);
+                border-left: 3px solid transparent;
+                font-size: 11px;
+                cursor: pointer;
+                transition:
+                    background 0.15s,
+                    border-color 0.15s;
+            }
+            .endpoint-item:hover {
+                background: #1c2128;
+            }
+            .endpoint-item:last-child {
+                border-bottom: none;
+            }
+            .endpoint-item.selected {
+                background: var(--bg-tertiary);
+                border-left-color: var(--blue);
+            }
+            .endpoint-item .url {
+                color: var(--blue);
+                word-break: break-all;
+            }
+            .endpoint-item .meta {
+                color: var(--text-secondary);
+                font-size: 10px;
+                margin-top: 3px;
+            }
+            .empty-state {
+                padding: 22px 16px;
+                text-align: center;
+                color: var(--text-secondary);
+                font-size: 12px;
+                line-height: 1.6;
+            }
+            .empty-state .icon {
+                font-size: 22px;
+                display: block;
+                margin-bottom: 6px;
+                opacity: 0.6;
+            }
+
+            .tabs {
+                display: flex;
+                gap: 0;
+                margin-bottom: 12px;
+                border: 1px solid var(--border);
+                border-radius: var(--radius);
+                overflow: hidden;
+            }
+            .tab {
+                flex: 1;
+                padding: 9px;
+                text-align: center;
+                font-size: 11.5px;
+                font-weight: 600;
+                cursor: pointer;
+                background: var(--bg-secondary);
+                color: var(--text-secondary);
+                border-right: 1px solid var(--border);
+                transition:
+                    background 0.15s,
+                    color 0.15s;
+            }
+            .tab:last-child {
+                border-right: none;
+            }
+            .tab:hover:not(.active) {
+                background: #1c2128;
+                color: var(--text-primary);
+            }
+            .tab.active {
+                background: var(--blue-bg);
+                color: #fff;
+            }
+
+            .footer {
+                padding: 10px 16px;
+                border-top: 1px solid var(--border);
+                font-size: 9.5px;
+                color: var(--text-muted);
+                text-align: center;
+            }
+
+            .result-item {
+                padding: 9px 10px;
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                margin-bottom: 6px;
+                font-size: 11px;
+                background: var(--bg-secondary);
+                animation: fadeIn 0.25s ease;
+            }
+            .result-item .sev-critical {
+                color: var(--red);
+                font-weight: bold;
+            }
+            .result-item .sev-high {
+                color: var(--yellow);
+                font-weight: bold;
+            }
+            .result-item .sev-medium {
+                color: var(--blue);
+            }
+            .result-item .sev-low {
+                color: var(--text-secondary);
+            }
+
+            .mode-select {
+                background: var(--bg-tertiary);
+                color: var(--text-primary);
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                padding: 8px;
+                width: 100%;
+                margin-bottom: 8px;
+            }
+            .config-row {
+                display: flex;
+                gap: 8px;
+                margin-bottom: 8px;
+            }
+            .config-row label {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                flex: 1;
+                font-size: 10px;
+                color: var(--text-secondary);
+            }
+            .config-row input {
+                background: var(--bg-tertiary);
+                color: var(--text-primary);
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                padding: 8px;
+                font-size: 12px;
+                width: 100%;
+            }
+
+            .status-line {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                margin-top: 10px;
+                font-size: 11px;
+                color: var(--text-secondary);
+            }
+            .status-dot {
+                display: inline-block;
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                flex: none;
+            }
+            .status-dot.active {
+                background: var(--green);
+            }
+            .status-dot.idle {
+                background: var(--text-secondary);
+            }
+            .status-dot.racing {
+                background: var(--yellow);
+                animation: pulse 1s infinite;
+            }
+            .sab-status {
+                margin-top: 6px;
+                font-size: 10px;
+                color: var(--text-muted);
+            }
+        </style>
+    </head>
+    <body>
+        <div class="header">
+            <div>
+                <h1>⚡ Race Trigger</h1>
+                <div class="subtitle">TOCTOU Auto-Exploit Engine v2.0</div>
+            </div>
+            <div class="monitor-badge">
+                <span class="monitor-dot" id="monitorDot"></span>
+                <span id="monitorText">Checking…</span>
+            </div>
+        </div>
+
+        <div class="content">
+            <!-- Status -->
+            <div class="stat-row" id="statusBar">
+                <div class="stat-card" id="endpointCount">
+                    <div class="value">0</div>
+                    <div class="label">Endpoints</div>
+                </div>
+                <div class="stat-card" id="raceCount">
+                    <div class="value">0</div>
+                    <div class="label">Races Run</div>
+                </div>
+                <div class="stat-card success" id="vulnCount">
+                    <div class="value">0</div>
+                    <div class="label">Vulns Found</div>
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <div class="tabs">
+                <div class="tab active" data-tab="endpoints">Endpoints</div>
+                <div class="tab" data-tab="results">Results</div>
+                <div class="tab" data-tab="config">Config</div>
+            </div>
+
+            <!-- Endpoints Tab -->
+            <div id="tab-endpoints" class="tab-content">
+                <div style="display: flex; gap: 8px; margin-bottom: 8px">
+                    <button
+                        class="btn btn-success"
+                        id="btnAutoScan"
+                        style="flex: 1"
+                    >
+                        ▶ Auto-Scan Tab
+                    </button>
+                    <button class="btn" id="btnRefresh" style="flex: 1">
+                        ⟳ Refresh
+                    </button>
+                </div>
+                <div id="endpointList" class="endpoint-list">
+                    <div class="empty-state">
+                        <span class="icon">🔍</span>No endpoints detected
+                        yet.<br />Browse a site to find race candidates.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Tab -->
+            <div id="tab-results" class="tab-content" style="display: none">
+                <div style="display: flex; gap: 8px; margin-bottom: 8px">
+                    <button
+                        class="btn btn-danger"
+                        id="btnClearResults"
+                        style="flex: 1"
+                    >
+                        🗑 Clear
+                    </button>
+                    <button
+                        class="btn btn-primary"
+                        id="btnOpenPanel"
+                        style="flex: 1"
+                    >
+                        📊 Full Panel
+                    </button>
+                </div>
+                <div id="resultsList">
+                    <div class="empty-state">
+                        <span class="icon">📭</span>No race results yet.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Config Tab -->
+            <div id="tab-config" class="tab-content" style="display: none">
+                <select class="mode-select" id="modeSelect">
+                    <option value="burst">Burst Mode (Fast)</option>
+                    <option value="staggered">Staggered (Find Window)</option>
+                    <option value="window_scan">Window Scan (Precision)</option>
+                    <option value="advanced" selected>
+                        Advanced (Web Workers)
+                    </option>
+                </select>
+                <div class="config-row">
+                    <label
+                        >Concurrency
+                        <input
+                            type="number"
+                            id="concurrencyInput"
+                            placeholder="Concurrency"
+                            value="100"
+                            min="1"
+                            max="500"
+                        />
+                    </label>
+                    <label
+                        >Delay (ms)
+                        <input
+                            type="number"
+                            id="delayInput"
+                            placeholder="Delay (ms)"
+                            value="0"
+                            min="0"
+                            max="5000"
+                        />
+                    </label>
+                </div>
+                <button class="btn btn-primary" id="btnExploitSelected">
+                    🚀 Exploit Selected Endpoint
+                </button>
+                <button class="btn btn-danger" id="btnExploitAll">
+                    🔥 Exploit ALL Endpoints
+                </button>
+                <div class="status-line">
+                    <span class="status-dot idle" id="statusDot"></span>
+                    <span id="statusText">Idle</span>
+                </div>
+                <div class="sab-status" id="sabStatus">
+                    Checking SharedArrayBuffer...
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            Authorized pentesting use only. Authorization verified by HackerAI
+            platform.
+        </div>
+
+        <script src="popup.js"></script>
+    </body>
+</html>

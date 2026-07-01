@@ -1,0 +1,57 @@
+{
+  "manifest_version": 3,
+  "name": "Race Trigger - TOCTOU Auto-Exploit",
+  "version": "2.0.0",
+  "description": "Advanced race condition detection and exploitation engine. Auto-detects TOCTOU vulnerabilities and exploits them with parallel request bursts.",
+  "author": "Jojin John",
+  "permissions": [
+    "webRequest",
+    "storage",
+    "scripting",
+    "activeTab",
+    "tabs",
+    "debugger",
+    "unlimitedStorage"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["worker.js", "inject.js", "panel.html", "panel.js"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "96": "icons/icon96.png",
+      "128": "icons/icon128.png"
+    },
+    "default_title": "Race Trigger"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "96": "icons/icon96.png",
+    "128": "icons/icon128.png"
+  },
+  "minimum_chrome_version": "92"
+}
